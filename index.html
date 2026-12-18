@@ -174,7 +174,7 @@ Papa.parse(CSV_FILE, {
       ...r,
       latlng: parseGeo(r.geoloc),
       thumb: /\/wiki\/File:/.test(r.image_commons || ''),
-      search: [r.titre, r.date, r.geogname, r.scopecontent, r.cote].join(' ').toLowerCase()
+      search: [r.titre, r.date, r.geogname, r.scopecontent, r.cote, 	r.transcription].join(' ').toLowerCase()
     }));
     render('');
     const pts = all.filter(p => p.latlng).map(p => p.latlng);
