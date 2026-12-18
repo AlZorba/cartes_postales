@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photos de la région parisienne (1930s)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color: #222; }
+  body { display: flex; }
+  #sidebar { width: 340px; display: flex; flex-direction: column; border-right: 1px solid #ddd; background: #fafafa; }
+  #sidebar header { padding: 12px 14px; border-bottom: 1px solid #ddd; }
+  #sidebar h1 { font-size: 16px; margin: 0 0 8px; }
+  #search { width: 100%; padding: 7px 9px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
+  #count { font-size: 12px; color: #666; margin-top: 6px; }
+  #list { flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+  #list li { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #eee; cursor: pointer; }
+  #list li:hover { background: #eef3ff; }
+  #list li.nogeo { cursor: default; opacity: .75; }
+  #list img { width: 56px; height: 42px; object-fit: cover; flex: none; background: #ddd; }
+  #list .t { font-size: 13px; line-height: 1.25; }
+  #list .m { font-size: 11px; color: #777; }
+  #map { flex: 1; }
+  .popup { width: 300px; }
+  .popup img { width: 100%; max-height: 220px; object-fit: contain; background: #eee; display: block; }
+  .popup h3 { font-size: 14px; margin: 6px 0 2px; }
+  .popup .meta { font-size: 12px; color: #555; }
+  .popup .nav { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; }
+  .popup button { border: 1px solid #ccc; background: #fff; border-radius: 3px; cursor: pointer; padding: 2px 8px; }
+  @media (max-width: 700px) { body { flex-direction: column-reverse; } #sidebar { width: 100%; height: 40%; } }
+</style>
+</head>
+<body>
+<aside id="sidebar">
+  <header>
+    <h1>Photos de la région parisienne (1930s)</h1>
+    <input id="search" type="search" placeholder="Rechercher (titre, commune, date, auteur…)">
+    <div id="count"></div>
+  </header>
+  <ul id="list"></ul>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<script>
+const CSV_FILE = 'Photos_region_parisienne_metadonnees.csv';
+
+const map = L.map('map').setView([48.86, 2.35], 10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors | Photos : Archives nationales / Wikimedia Commons'
+}).addTo(map);
+
+// Clusters show the number of photos, not the number of locations.
+const clusters = L.markerClusterGroup({
+  iconCreateFunction: c => {
+    const n = c.getAllChildMarkers().reduce((s, m) => s + m.photos.length, 0);
+    const size = n < 10 ? 'small' : n < 50 ? 'medium' : 'large';
+    return L.divIcon({ html: `<div><span>${n}</span></div>`,
+      className: `marker-cluster marker-cluster-${size}`, iconSize: [40, 40] });
+  }
+});
+map.addLayer(clusters);
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// The geoloc column is not uniform ("lat,lon", "lat|lon", wiki notes, categories):
+// take the last pair of decimals that looks like a lat/lon in the Paris region.
+function parseGeo(s) {
+  const nums = (s || '').match(/-?\d+\.\d+/g) || [];
+  for (let i = nums.length - 2; i >= 0; i--) {
+    const lat = +nums[i], lon = +nums[i + 1];
+    if (lat > 41 && lat < 52 && lon > -5 && lon < 10) return [lat, lon];
+  }
+  return null;
+}
+
+// Commons page URL -> direct thumbnail URL.
+function thumb(commonsUrl, width) {
+  const m = (commonsUrl || '').match(/\/wiki\/File:(.+)$/);
+  if (!m) return '';
+  let name = m[1];
+  try { name = decodeURIComponent(name); } catch (e) {}
+  return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}?width=${width}`;
+}
+
+function photoHtml(p, i, n) {
+  const img = p.thumb ? `<a href="${esc(p.image_commons)}" target="_blank" rel="noopener"><img src="${esc(thumb(p.image_commons, 600))}" alt="" loading="lazy"></a>` : '';
+  const links = [
+    p.url_slv && `<a href="${esc(p.url_slv)}" target="_blank" rel="noopener">Archives nationales</a>`,
+    p.image_commons && `<a href="${esc(p.image_commons)}" target="_blank" rel="noopener">Commons</a>`
+  ].filter(Boolean).join(' · ');
+  const nav = n > 1 ? `<div class="nav"><button data-step="-1">◀</button><span>${i + 1} / ${n}</span><button data-step="1">▶</button></div>` : '';
+  return `<div class="popup">${img}<h3>${esc(p.titre)}</h3>
+    <div class="meta">${esc(p.date)} — ${esc(p.geogname)}<br>${esc(p.scopecontent)}<br>${esc(p.cote)}<br>${links}</div>${nav}</div>`;
+}
+
+// One marker per location; its popup is a small gallery.
+function makeMarker(latlng, photos) {
+  const m = L.marker(latlng);
+  m.photos = photos;
+  m.idx = 0;
+  const render = () => m.setPopupContent(photoHtml(photos[m.idx], m.idx, photos.length));
+  m.bindPopup('', { maxWidth: 320 });
+  m.on('popupopen', e => {
+    render();
+    e.popup.getElement().onclick = ev => {
+      const step = ev.target.dataset.step;
+      if (!step) return;
+      m.idx = (m.idx + Number(step) + photos.length) % photos.length;
+      render();
+    };
+  });
+  m.show = photo => { m.idx = Math.max(0, photos.indexOf(photo)); };
+  return m;
+}
+
+let all = [];
+let markerOf = new Map();   // photo -> marker
+
+function render(query) {
+  const q = query.trim().toLowerCase();
+  const shown = q ? all.filter(p => p.search.includes(q)) : all;
+
+  clusters.clearLayers();
+  markerOf = new Map();
+  const groups = new Map();
+  for (const p of shown) {
+    if (!p.latlng) continue;
+    const key = p.latlng.join(',');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(p);
+  }
+  const markers = [];
+  for (const photos of groups.values()) {
+    const m = makeMarker(photos[0].latlng, photos);
+    photos.forEach(p => markerOf.set(p, m));
+    markers.push(m);
+  }
+  clusters.addLayers(markers);
+
+  const located = shown.filter(p => p.latlng).length;
+  document.getElementById('count').textContent =
+    `${shown.length} photo(s) — ${located} localisée(s), ${shown.length - located} sans localisation`;
+
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  for (const p of shown) {
+    const li = document.createElement('li');
+    if (!p.latlng) li.className = 'nogeo';
+    li.innerHTML = `${p.thumb ? `<img src="${esc(thumb(p.image_commons, 120))}" alt="" loading="lazy">` : '<img alt="">'}
+      <div><div class="t">${esc(p.titre)}</div>
+      <div class="m">${esc(p.date)} — ${esc(p.geogname)}${p.latlng ? '' : ' — non localisée'}</div></div>`;
+    li.onclick = () => {
+      const m = markerOf.get(p);
+      if (!m) { if (p.url_slv) window.open(p.url_slv, '_blank'); return; }
+      m.show(p);
+      clusters.zoomToShowLayer(m, () => m.openPopup());
+    };
+    list.appendChild(li);
+  }
+}
+
+Papa.parse(CSV_FILE, {
+  download: true, header: true, skipEmptyLines: true,
+  complete: res => {
+    all = res.data.map(r => ({
+      ...r,
+      latlng: parseGeo(r.geoloc),
+      thumb: /\/wiki\/File:/.test(r.image_commons || ''),
+      search: [r.titre, r.date, r.geogname, r.scopecontent, r.cote].join(' ').toLowerCase()
+    }));
+    render('');
+    const pts = all.filter(p => p.latlng).map(p => p.latlng);
+    if (pts.length) map.fitBounds(pts, { padding: [20, 20] });
+  },
+  error: err => {
+    document.getElementById('count').textContent =
+      'Impossible de charger le CSV. Lancez un serveur local (ex. python -m http.server) au lieu d’ouvrir le fichier directement.';
+    console.error(err);
+  }
+});
+
+let timer;
+document.getElementById('search').addEventListener('input', e => {
+  clearTimeout(timer);
+  timer = setTimeout(() => render(e.target.value), 150);
+});
+</script>
+</body>
+</html>
