@@ -4,71 +4,626 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photos de la région parisienne (1930s)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Inter:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
 <style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; color: #222; }
-  body { display: flex; }
-  #sidebar { width: 340px; display: flex; flex-direction: column; border-right: 1px solid #ddd; background: #fafafa; }
-  #sidebar header { padding: 12px 14px; border-bottom: 1px solid #ddd; }
-  #sidebar h1 { font-size: 16px; margin: 0 0 8px; }
-  #search { width: 100%; padding: 7px 9px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; }
-  #count { font-size: 12px; color: #666; margin-top: 6px; }
-  #list { flex: 1; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
-  #list li { display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #eee; cursor: pointer; }
-  #list li:hover { background: #eef3ff; }
-  #list li.nogeo { cursor: default; opacity: .75; }
-  #list img { width: 56px; height: 42px; object-fit: cover; flex: none; background: #ddd; }
-  #list .t { font-size: 13px; line-height: 1.25; }
-  #list .m { font-size: 11px; color: #777; }
-  #map { flex: 1; }
-  .popup { width: 300px; }
-  .popup img { width: 100%; max-height: 220px; object-fit: contain; background: #eee; display: block; }
-  .popup h3 { font-size: 14px; margin: 6px 0 2px; }
-  .popup .meta { font-size: 12px; color: #555; }
-  .popup .nav { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 12px; }
-  .popup button { border: 1px solid #ccc; background: #fff; border-radius: 3px; cursor: pointer; padding: 2px 8px; }
-  @media (max-width: 700px) { body { flex-direction: column-reverse; } #sidebar { width: 100%; height: 40%; } }
+:root {
+  --ink: #100e0c; --ink2: #1b1714; --glass: rgba(22, 19, 16, .76);
+  --line: rgba(243, 234, 216, .12); --line2: rgba(243, 234, 216, .24);
+  --text: #f3ead8; --muted: #a99c84; --paper: #f4ecda; --paper2: #e7d9bc;
+  --accent: #e4572e; --gold: #d6ab5a; --inkblue: #22305a;
+  --serif: 'Fraunces', Georgia, serif; --sans: 'Inter', system-ui, sans-serif; --hand: 'Caveat', 'Segoe Print', cursive;
+  --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --panel-w: 380px;
+  --noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text);
+  font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+kbd { font: 600 10px/1 var(--sans); padding: 3px 5px; border-radius: 4px; border: 1px solid var(--line2); color: var(--muted); }
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.ic.f { fill: currentColor; stroke: none; }
+
+/* ---------- Map ---------- */
+#map { position: fixed; inset: 0; z-index: 0; background: #181614; }
+.leaflet-container { background: #181614; font-family: var(--sans); }
+.leaflet-layer { transition: opacity .9s ease; }
+/* The IGN plan, turned into a warm dark map. */
+.tiles-plan { filter: grayscale(1) invert(1) sepia(.35) contrast(.92) brightness(.78); }
+.tiles-1950 { filter: sepia(.45) contrast(1.05) brightness(.9); }
+.tiles-1850 { filter: saturate(.8) brightness(.92); }
+/* Both live inside the map container: above the map panes, below its controls. */
+#vignette { position: absolute; inset: 0; pointer-events: none; z-index: 450;
+  background: radial-gradient(ellipse at 55% 50%, transparent 55%, rgba(8, 7, 6, .6)); }
+.leaflet-control-attribution { background: rgba(16, 14, 12, .65) !important; color: var(--muted) !important; font-size: 10px; border-radius: 6px 0 0 0; }
+.leaflet-control-attribution a { color: var(--paper) !important; }
+.leaflet-bar { border: 1px solid var(--line) !important; border-radius: 12px !important; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.4) !important; }
+.leaflet-bar a { background: var(--glass) !important; color: var(--text) !important; border-color: var(--line) !important;
+  backdrop-filter: blur(10px); width: 36px !important; height: 36px !important; line-height: 36px !important; }
+.leaflet-bar a:hover { background: rgba(60, 50, 40, .9) !important; }
+.leaflet-bottom.leaflet-right .leaflet-bar { margin: 0 18px 30px 0; transition: opacity .4s, transform .4s var(--ease); }
+body.carding .leaflet-control-zoom, body.touring .leaflet-control-zoom { opacity: 0; transform: translateX(20px); pointer-events: none; }
+.leaflet-tooltip.tip { background: var(--glass); color: var(--text); border: 1px solid var(--line2); border-radius: 10px;
+  backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,.45); padding: 6px 10px; font-size: 12px; }
+.leaflet-tooltip.tip b { display: block; font: 500 14px var(--serif); }
+.leaflet-tooltip.tip span { color: var(--muted); }
+.leaflet-tooltip-top.tip::before { border-top-color: var(--line2); }
+
+/* Photo pins */
+.pin, .pile { background: none; border: 0; }
+.pin-in { width: 100%; height: 100%; border-radius: 50%; padding: 3px; background: var(--paper);
+  box-shadow: 0 6px 18px rgba(0,0,0,.6), 0 0 0 1px rgba(0,0,0,.35); transition: transform .3s var(--spring), background .3s; }
+.pin-in img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; filter: sepia(.25); background: #3a322a; }
+.pin:hover .pin-in, .pin.hl .pin-in { transform: scale(1.2); }
+.pin .badge, .pile .n { position: absolute; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--accent); color: #fff; font: 700 11px/20px var(--sans); text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+.pin .badge { top: -5px; right: -7px; }
+.pin.active .pin-in { transform: scale(1.3); background: var(--accent); }
+.pin.active::before, .pin.active::after { content: ''; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid var(--accent); animation: pulse 2.2s ease-out infinite; pointer-events: none; }
+.pin.active::after { animation-delay: 1.1s; }
+@keyframes pulse { from { transform: scale(.9); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+/* Clusters: a small pile of prints that fans out on hover. */
+.pile-in { position: relative; width: 100%; height: 100%; transition: transform .3s var(--spring); }
+.pile-in img { position: absolute; inset: 7px; width: calc(100% - 14px); height: calc(100% - 14px); object-fit: cover;
+  border: 3px solid var(--paper); border-radius: 3px; box-shadow: 0 5px 14px rgba(0,0,0,.55); background: #3a322a;
+  filter: sepia(.25); transition: transform .4s var(--spring); }
+.pile-in img:nth-child(1) { transform: rotate(-10deg); }
+.pile-in img:nth-child(2) { transform: rotate(7deg); }
+.pile-in img:nth-child(3) { transform: rotate(-1deg); }
+.pile:hover .pile-in img:nth-child(1), .pile.hl .pile-in img:nth-child(1) { transform: rotate(-20deg) translate(-14px, -2px); }
+.pile:hover .pile-in img:nth-child(2), .pile.hl .pile-in img:nth-child(2) { transform: rotate(16deg) translate(14px, -2px); }
+.pile:hover .pile-in img:nth-child(3), .pile.hl .pile-in img:nth-child(3) { transform: translateY(-8px) scale(1.06); }
+.pile .n { right: -6px; bottom: -4px; z-index: 2; }
+.pop .pin-in, .pop .pile-in { animation: pinpop .7s var(--spring) both; animation-delay: var(--d, 0ms); }
+@keyframes pinpop { from { transform: scale(0) translateY(14px); opacity: 0; } }
+.trail { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 2.8s var(--ease) forwards; filter: drop-shadow(0 0 6px rgba(228,87,46,.8)); }
+.trail.old { opacity: .35; filter: none; }
+.trail.gone { transition: opacity .8s; opacity: 0; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+/* Time lens */
+body.lensing .leaflet-container { cursor: crosshair; }
+#lensRing { position: absolute; left: 0; top: 0; z-index: 460; pointer-events: none; border-radius: 50%;
+  border: 3px solid var(--paper); box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 10px 40px rgba(0,0,0,.6), inset 0 0 30px rgba(0,0,0,.35);
+  transition: width .2s, height .2s; }
+#lensRing span { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); white-space: nowrap;
+  background: var(--paper); color: var(--ink); font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase;
+  padding: 4px 10px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+
+/* ---------- Glass UI ---------- */
+.glass { background: var(--glass); backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+#panel { position: fixed; z-index: 500; top: 16px; left: 16px; bottom: 16px; width: var(--panel-w); border-radius: 20px;
+  display: flex; flex-direction: column; overflow: hidden; transition: transform .7s var(--ease), opacity .7s; }
+body.intro #panel, body.panel-off #panel, body.touring #panel { transform: translateX(calc(-100% - 40px)); opacity: 0; pointer-events: none; }
+.p-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand .logo { width: 38px; height: 38px; color: var(--accent); animation: spin 40s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.brand b { display: block; font: 500 19px/1.1 var(--serif); }
+.brand small { color: var(--muted); font-size: 12px; }
+.icon-btn { border: 1px solid var(--line); background: transparent; border-radius: 10px; width: 34px; height: 34px;
+  display: grid; place-items: center; cursor: pointer; color: var(--muted); transition: .2s; }
+.icon-btn:hover { color: var(--text); border-color: var(--line2); background: rgba(255,255,255,.05); }
+.search { margin: 0 16px; display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 44px; border-radius: 12px;
+  background: rgba(0,0,0,.28); border: 1px solid var(--line); transition: border-color .2s, box-shadow .2s; color: var(--muted); }
+.search:focus-within { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(214,171,90,.15); }
+.search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: 14px var(--sans); }
+.search input::placeholder { color: var(--muted); }
+.facets { padding: 14px 16px 4px; }
+.f-head { display: flex; justify-content: space-between; align-items: center; font: 600 11px var(--sans);
+  letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.f-head em { font-style: normal; color: var(--accent); }
+.f-head button { border: 0; background: none; color: var(--gold); cursor: pointer; font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; padding: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 98px; overflow: hidden; transition: max-height .6s var(--ease);
+  -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.facets.open .chips { max-height: 520px; -webkit-mask-image: none; mask-image: none; }
+.chip { border: 1px solid var(--line2); background: rgba(255,255,255,.03); border-radius: 999px; padding: 5px 11px;
+  font-size: 12px; cursor: pointer; transition: background .25s, border-color .25s, opacity .25s, box-shadow .25s, transform .25s var(--spring); }
+.chip .n { opacity: .55; margin-left: 6px; font-variant-numeric: tabular-nums; }
+.chip:hover:not(:disabled) { border-color: var(--gold); background: rgba(214,171,90,.12); transform: translateY(-1px); }
+.chip.on, .chip.on:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 18px rgba(228,87,46,.45); }
+.chip.on .n { opacity: .85; }
+.chip:disabled { opacity: .25; cursor: default; }
+.chip.bump { animation: bump .45s var(--spring); }
+@keyframes bump { 40% { transform: scale(1.15); } }
+.more { margin-top: 8px; border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 0; }
+.more:hover { color: var(--text); }
+.resbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+#count { font-size: 13px; color: var(--muted); }
+#count b { color: var(--text); font: 600 22px var(--serif); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.mini { border: 1px solid var(--line2); background: rgba(255,255,255,.04); border-radius: 999px; padding: 6px 12px;
+  font-size: 12px; cursor: pointer; display: flex; gap: 6px; align-items: center; transition: .2s; }
+.mini:hover { border-color: var(--accent); color: #fff; background: rgba(228,87,46,.2); }
+.mini .ic { width: 12px; height: 12px; }
+#grid { flex: 1; overflow-y: auto; padding: 14px 16px 20px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 12px;
+  align-content: start; scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+.tile { all: unset; box-sizing: border-box; cursor: pointer; display: block; position: relative; border-radius: 14px; overflow: hidden;
+  background: var(--ink2); border: 1px solid var(--line); transition: transform .35s var(--ease), border-color .3s, box-shadow .35s;
+  animation: rise .6s var(--ease) both; animation-delay: calc(min(var(--i), 18) * 30ms); }
+.tile:hover, .tile:focus-visible { transform: translateY(-4px); border-color: var(--line2); box-shadow: 0 14px 34px rgba(0,0,0,.5); }
+.tile:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tile .ph { aspect-ratio: 4 / 3; overflow: hidden; position: relative;
+  background: linear-gradient(110deg, #2a241e 30%, #3a3129 50%, #2a241e 70%) 0 0 / 300% 100%; animation: shimmer 1.6s linear infinite; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; filter: sepia(.3) saturate(.85);
+  transition: opacity .6s, transform .8s var(--ease), filter .5s; }
+.tile img.ok { opacity: 1; }
+.tile:hover img { transform: scale(1.08); filter: none; }
+.tile .cap { padding: 9px 11px 11px; }
+.tile .cap b { font: 500 12.5px/1.3 var(--sans); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tile .cap small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .flag { position: absolute; top: 8px; left: 8px; background: rgba(16,14,12,.8); color: var(--muted); font-size: 10px;
+  padding: 3px 7px; border-radius: 999px; backdrop-filter: blur(6px); }
+.tile .nt { position: absolute; top: 8px; right: 8px; background: rgba(228,87,46,.92); color: #fff; font: 700 10px/1 var(--sans);
+  padding: 4px 7px; border-radius: 999px; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+@keyframes shimmer { to { background-position: -300% 0; } }
+.empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 40px 10px; font: italic 16px var(--serif); }
+
+#panelOpen { position: fixed; top: 16px; left: 16px; z-index: 499; opacity: 0; transform: translateX(-20px); pointer-events: none; transition: .5s var(--ease); }
+body.panel-off:not(.touring):not(.intro) #panelOpen { opacity: 1; transform: none; pointer-events: auto; }
+
+#toolbar { position: fixed; top: 16px; right: 16px; z-index: 520; display: flex; gap: 8px; align-items: center;
+  transition: transform .7s var(--ease) .1s, opacity .7s .1s; }
+body.intro #toolbar { transform: translateY(-90px); opacity: 0; }
+.tbtn { height: 42px; padding: 0 14px; border-radius: 12px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  font: 500 13px var(--sans); transition: background .2s, border-color .2s, transform .2s var(--spring), box-shadow .2s; }
+.tbtn:hover { transform: translateY(-1px); border-color: var(--line2); }
+.tbtn.icon { width: 42px; padding: 0; justify-content: center; }
+.tbtn.on { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 0 3px rgba(214,171,90,.15), 0 20px 60px rgba(0,0,0,.45); }
+.tbtn.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 10px 30px rgba(228,87,46,.45); }
+.tbtn.primary:hover { background: #f0673d; }
+body.touring #tourBtn { background: var(--glass); border-color: var(--accent); }
+.seg { position: relative; display: flex; height: 42px; padding: 4px; border-radius: 12px; }
+.seg button { position: relative; z-index: 1; border: 0; background: none; padding: 0 13px; cursor: pointer; border-radius: 9px;
+  font: 500 13px var(--sans); color: var(--muted); transition: color .3s; }
+.seg button.on { color: var(--ink); }
+.seg-ind { position: absolute; top: 4px; bottom: 4px; left: 4px; width: 0; border-radius: 9px; background: var(--paper);
+  box-shadow: 0 4px 14px rgba(0,0,0,.35); transition: left .5s var(--spring), width .5s var(--spring); }
+
+/* ---------- Postcard stage ---------- */
+#stage { position: fixed; z-index: 600; top: 70px; bottom: 16px; right: 32px; width: min(46vw, 800px);
+  display: flex; flex-direction: column; justify-content: center; gap: 14px; pointer-events: none; }
+/* Visibility is set on each child, not inherited from #stage: Chrome can keep a stale inherited
+   value on an element whose Web Animation restarts in the same frame. */
+#stage > * { visibility: hidden; }
+#stage.open > * { visibility: visible; }
+body.touring #stage { bottom: 84px; }
+#stage { width: min(46vw, 800px, calc((100vh - 190px) * 1.5)); }
+body.touring #stage { width: min(46vw, 800px, calc((100vh - 250px) * 1.5)); }
+body.touring #stage .bar .grp:first-child { display: none; }
+.kicker, .bar { transition: opacity .5s var(--ease), transform .5s var(--ease); opacity: 0; transform: translateY(10px); }
+#stage.open.shown .kicker, #stage.open.shown .bar { opacity: 1; transform: none; transition-delay: .2s; }
+.kicker { display: flex; gap: 10px; align-items: baseline; font: 600 12px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gold);
+  text-shadow: 0 2px 12px rgba(0,0,0,.8); }
+.kicker span + span::before { content: '·'; margin-right: 10px; color: var(--muted); }
+.tilt { perspective: 1800px; pointer-events: auto; }
+.tilt-in { transform-style: preserve-3d; transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .35s var(--ease); }
+.card { position: relative; aspect-ratio: 3 / 2; transform-style: preserve-3d; cursor: pointer;
+  transition: transform 1.1s cubic-bezier(.3, 1.2, .4, 1); }
+.card.flipped { transform: rotateY(180deg); }
+.face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 6px; overflow: hidden;
+  container-type: inline-size; box-shadow: 0 40px 90px rgba(0,0,0,.65), 0 0 0 1px rgba(0,0,0,.25); }
+.card:not(.flipped) .back, .card.flipped .front { pointer-events: none; }
+.front { background: var(--paper); padding: 3.4% 3.4% 0; display: flex; flex-direction: column; }
+.front::before { content: ''; position: absolute; inset: 0; background: var(--noise); opacity: .18; mix-blend-mode: multiply; pointer-events: none; z-index: 2; }
+.front::after { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 3; mix-blend-mode: soft-light;
+  background: radial-gradient(circle at var(--gx, 30%) var(--gy, 20%), rgba(255,255,255,.55), transparent 45%);
+  opacity: var(--go, 0); transition: opacity .4s; }
+.photo { flex: 1; position: relative; overflow: hidden; background: #e2d5b8; box-shadow: inset 0 0 0 1px rgba(60,48,36,.25); }
+.photo.loading { background: linear-gradient(110deg, #e2d5b8 30%, #efe5cf 50%, #e2d5b8 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+.photo img { width: 100%; height: 100%; object-fit: contain; display: block; opacity: 0; filter: blur(10px) sepia(.4);
+  transition: opacity .9s var(--ease), filter 1.2s var(--ease); animation: kb 18s ease-in-out infinite alternate; }
+.photo img.ok { opacity: 1; filter: sepia(.12) contrast(1.03); }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(1.07) translate(-1%, -1%); } }
+.front .cap { height: 14%; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 5%;
+  color: #3b3024; font: italic 400 2.3cqw/1.25 var(--serif); }
+.front .cap .cc { font-style: normal; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin-right: .4em; }
+.back { transform: rotateY(180deg); color: var(--inkblue); padding: 4.5% 5% 5%;
+  background: radial-gradient(circle at 15% 10%, rgba(255,255,255,.6), transparent 45%),
+    radial-gradient(circle at 85% 95%, rgba(150,115,60,.18), transparent 55%), linear-gradient(160deg, #f7f0e0, #ecdfc4);
+  display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: auto 1fr; column-gap: 5%; }
+.back::before { content: ''; position: absolute; inset: 0; background: var(--noise); opacity: .14; mix-blend-mode: multiply; pointer-events: none; }
+.bk-head { grid-column: 1 / -1; text-align: center; font: 600 2.4cqw var(--serif); letter-spacing: .45em; text-transform: uppercase;
+  color: #4a3b2a; padding-bottom: 2.4%; margin-bottom: 3%; border-bottom: 1px solid rgba(74,59,42,.35); }
+.bk-label { font: italic 400 1.6cqw var(--serif); color: #7a6a55; margin-bottom: 1.5%; }
+.bk-msg { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.hand { font: 500 4.3cqw/1.18 var(--hand); flex: 1; overflow: hidden; }
+.hand p { margin: 0 0 .25em; }
+.hw { all: unset; cursor: pointer; position: relative; display: inline-block; padding: 0 .12em; }
+.hw:hover { color: var(--accent); }
+.hw.on { color: var(--accent); }
+.hw.on::after { content: ''; position: absolute; inset: -.05em -.18em; border: 2px solid var(--accent); border-radius: 50%; transform: rotate(-4deg); }
+.card.flipped .hand p { animation: write .9s var(--ease) both; animation-delay: calc(var(--i, 0) * 160ms + .45s); }
+@keyframes write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -5% 0 0); } }
+.bk-author { font: italic 400 1.75cqw/1.35 var(--serif); color: #5a4a36; margin-top: 2%; }
+.bk-addr { position: relative; border-left: 1px solid rgba(74,59,42,.35); padding-left: 8%; display: flex; flex-direction: column; justify-content: flex-end; }
+.stamp { position: absolute; top: 0; right: 0; width: 15cqw; aspect-ratio: 4 / 5; padding: .7cqw; background: #fbf7ee;
+  -webkit-mask: radial-gradient(circle, transparent .55cqw, #000 .6cqw) -.75cqw -.75cqw / 1.5cqw 1.5cqw, linear-gradient(#000 0 0) content-box;
+  mask: radial-gradient(circle, transparent .55cqw, #000 .6cqw) -.75cqw -.75cqw / 1.5cqw 1.5cqw, linear-gradient(#000 0 0) content-box;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); transform: rotate(3deg); }
+.stamp .st-in { position: relative; width: 100%; height: 100%; padding: .55cqw; background: #8a3a2a; overflow: hidden; }
+.stamp img { width: 100%; height: 100%; object-fit: cover; display: block; filter: grayscale(1) sepia(.7) contrast(1.15); mix-blend-mode: luminosity; }
+.stamp .st-t { position: absolute; left: 0; right: 0; bottom: .3cqw; text-align: center; color: #fbf7ee; font: 700 1.1cqw var(--sans); letter-spacing: .15em; }
+.postmark { position: absolute; top: 5cqw; right: 9cqw; width: 19cqw; color: rgba(34,48,90,.78); mix-blend-mode: multiply; transform: rotate(-14deg); opacity: 0; }
+.postmark circle { fill: none; stroke: currentColor; stroke-width: 2.2; }
+.postmark .ring { font: 700 13px var(--sans); letter-spacing: .5px; fill: currentColor; }
+.postmark .yr { font: 700 22px var(--serif); fill: currentColor; }
+.waves { position: absolute; top: 9cqw; right: -2cqw; width: 22cqw; color: rgba(34,48,90,.55); mix-blend-mode: multiply; opacity: 0; }
+.waves path { fill: none; stroke: currentColor; stroke-width: 2.2; }
+.card.flipped .postmark { animation: thump .55s var(--spring) .6s both; }
+.card.flipped .waves { animation: fade .6s ease .75s both; }
+@keyframes thump { from { opacity: 0; transform: rotate(-24deg) scale(1.9); } to { opacity: 1; transform: rotate(-14deg) scale(1); } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.lines div { font: 500 3.2cqw/1.1 var(--hand); border-bottom: 1.5px dotted rgba(74,59,42,.45); padding: 2.2cqw 0 .4cqw; min-height: 5.6cqw;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lines div:last-child { font: 500 1.7cqw var(--sans); color: #6a5a45; letter-spacing: .04em; }
+.bar { display: flex; align-items: center; gap: 8px; pointer-events: auto; flex-wrap: wrap; }
+.bar .grp { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; }
+.bar button, .bar a { height: 34px; min-width: 34px; padding: 0 10px; border-radius: 9px; border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: 500 12.5px var(--sans); color: var(--text); text-decoration: none; transition: background .2s; }
+.bar button:hover, .bar a:hover { background: rgba(255,255,255,.1); }
+.bar .pos { font: 500 13px var(--sans); color: var(--muted); min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.bar .sp { flex: 1; }
+
+/* ---------- Guided tour ---------- */
+#chapter { position: fixed; left: 56px; bottom: 130px; z-index: 550; pointer-events: none; max-width: 46vw; }
+#chapter > * { opacity: 0; }
+#chapter.show > * { animation: chapIn 1s var(--ease) both; }
+#chapter.show > :nth-child(2) { animation-delay: .12s; }
+#chapter.show > :nth-child(3) { animation-delay: .24s; }
+#chapter.out > * { animation: chapOut .7s var(--ease) both; }
+@keyframes chapIn { from { opacity: 0; transform: translateY(30px); filter: blur(10px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes chapOut { from { opacity: 1; } to { opacity: 0; transform: translateY(-14px); filter: blur(8px); } }
+#chapter .k { font: 600 12px var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--gold); }
+#chapter h2 { font: 300 clamp(44px, 6vw, 96px)/1 var(--serif); margin: .12em 0 .15em; text-shadow: 0 6px 40px rgba(0,0,0,.7); }
+#chapter p { margin: 0; font: italic 400 20px var(--serif); color: var(--paper2); text-shadow: 0 2px 16px rgba(0,0,0,.8); }
+#hud { position: fixed; left: 50%; bottom: 22px; z-index: 560; transform: translate(-50%, 140%); opacity: 0;
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 16px; transition: transform .7s var(--ease), opacity .7s; }
+body.touring #hud { transform: translate(-50%, 0); opacity: 1; }
+#hud button { width: 38px; height: 38px; border-radius: 10px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; transition: background .2s; }
+#hud button:hover { background: rgba(255,255,255,.1); }
+#hud .play { background: var(--accent); color: #fff; }
+#hud .play:hover { background: #f0673d; }
+.segs { display: flex; gap: 4px; width: min(36vw, 420px); }
+.segs span { flex: 1; height: 4px; border-radius: 2px; background: rgba(243,234,216,.18); overflow: hidden; }
+.segs i { display: block; height: 100%; width: 0; background: var(--paper); border-radius: 2px; }
+.segs span.fly i { width: 100% !important; background: linear-gradient(90deg, transparent, var(--gold), transparent) 0 0 / 50% 100% no-repeat; animation: fly 1.1s linear infinite; }
+@keyframes fly { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+#hudPos { font: 500 13px var(--sans); color: var(--muted); min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+#hudTitle { font: italic 400 14px var(--serif); color: var(--paper2); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- Toast & help ---------- */
+#toast { position: fixed; left: 50%; top: 22px; z-index: 900; transform: translate(-50%, -150%); padding: 10px 18px; border-radius: 999px;
+  font-size: 13px; transition: transform .5s var(--spring); pointer-events: none; }
+#toast.show { transform: translate(-50%, 0); }
+#help { position: fixed; inset: 0; z-index: 950; display: grid; place-items: center; background: rgba(8,7,6,.55); backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .3s; }
+#help.show { opacity: 1; pointer-events: auto; }
+#help .sheet { width: min(560px, 92vw); border-radius: 20px; padding: 26px 30px; transform: translateY(20px) scale(.97); transition: transform .45s var(--spring); }
+#help.show .sheet { transform: none; }
+#help h3 { margin: 0 0 16px; font: 400 28px var(--serif); }
+#help dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; margin: 0; font-size: 14px; }
+#help dt { text-align: right; }
+#help dd { margin: 0; color: var(--muted); }
+
+/* ---------- Intro ---------- */
+#intro { position: fixed; inset: 0; z-index: 2000; overflow: hidden; background: var(--ink); }
+#intro.leaving { animation: introOut 1.2s var(--ease) forwards; pointer-events: none; }
+@keyframes introOut { to { opacity: 0; transform: scale(1.08); filter: blur(8px); } }
+.wall { position: absolute; top: -20%; bottom: -20%; right: -12%; width: 78%; display: flex; gap: 14px; transform: rotate(-8deg); }
+.wall .col { flex: 1; overflow: visible; }
+.wall .track { display: flex; flex-direction: column; gap: 14px; animation: drift var(--dur, 80s) linear infinite; animation-direction: var(--dir, normal); will-change: transform; }
+@keyframes drift { to { transform: translateY(-50%); } }
+.wall img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; border: 4px solid var(--paper); opacity: 0;
+  filter: sepia(.45) contrast(1.05) brightness(.8); box-shadow: 0 12px 30px rgba(0,0,0,.6); transition: opacity 1.2s; background: #2a241e; }
+.wall img.ok { opacity: .85; }
+.shade { position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(16,14,12,.98) 0%, rgba(16,14,12,.9) 34%, rgba(16,14,12,.45) 62%, rgba(16,14,12,.25)),
+    radial-gradient(ellipse at 20% 50%, transparent, rgba(16,14,12,.6)); }
+.grain { position: absolute; inset: -50%; background: var(--noise); opacity: .12; pointer-events: none; animation: grain 1s steps(4) infinite; }
+@keyframes grain { 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -3%); } 75% { transform: translate(-1%, 3%); } }
+.hero { position: absolute; left: 7vw; top: 50%; transform: translateY(-50%); max-width: min(800px, 60vw); }
+.eyebrow { display: flex; align-items: center; gap: 10px; font: 600 12px var(--sans); letter-spacing: .24em; text-transform: uppercase; color: var(--gold);
+  animation: chapIn 1s var(--ease) both; }
+.eyebrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 rgba(228,87,46,.6); animation: ping 2s infinite; }
+@keyframes ping { 70% { box-shadow: 0 0 0 10px rgba(228,87,46,0); } 100% { box-shadow: 0 0 0 0 rgba(228,87,46,0); } }
+.hero h1 { font: 300 clamp(40px, min(6.4vw, 11vh), 116px)/1 var(--serif); margin: .22em 0 .28em; letter-spacing: -.02em; }
+.hero h1 em { color: var(--gold); font-weight: 300; }
+.hero h1 .w { display: inline-block; animation: wordIn 1.1s var(--ease) both; animation-delay: calc(var(--i) * 90ms + 250ms); }
+@keyframes wordIn { from { opacity: 0; transform: translateY(45%) rotate(3deg); filter: blur(12px); } to { opacity: 1; transform: none; filter: none; } }
+.lead { font: 400 clamp(15px, 2.4vh, 18px)/1.55 var(--sans); color: var(--paper2); max-width: 540px; margin: 0 0 min(30px, 4vh); animation: chapIn 1s var(--ease) .9s both; }
+.stats { display: flex; gap: 36px; margin-bottom: min(36px, 5vh); animation: chapIn 1s var(--ease) 1.05s both; }
+.stats b { display: block; font: 300 clamp(32px, 6vh, 46px)/1 var(--serif); font-variant-numeric: tabular-nums; }
+.stats span { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.cta { display: flex; gap: 12px; flex-wrap: wrap; animation: chapIn 1s var(--ease) 1.2s both; }
+.btn { height: 54px; padding: 0 24px; border-radius: 14px; cursor: pointer; font: 600 15px var(--sans); display: inline-flex; align-items: center; gap: 10px;
+  transition: transform .25s var(--spring), box-shadow .25s, background .25s, opacity .3s; }
+.btn:disabled { opacity: .45; cursor: progress; }
+.btn.primary { background: var(--paper); color: var(--ink); border: 0; box-shadow: 0 14px 40px rgba(243,234,216,.18); }
+.btn.primary:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 18px 50px rgba(243,234,216,.28); }
+.btn.primary kbd { color: #6a5a45; border-color: rgba(0,0,0,.2); }
+.btn.ghost { background: rgba(255,255,255,.04); color: var(--text); border: 1px solid var(--line2); }
+.btn.ghost:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--accent); background: rgba(228,87,46,.15); }
+.btn .arrow { transition: transform .3s var(--spring); }
+.btn:hover .arrow { transform: translateX(4px); }
+#loading { margin-top: 22px; font-size: 13px; color: var(--muted); min-height: 1.2em; }
+#loading.err { color: #ff9a7a; }
+
+@media (max-width: 800px) {
+  #panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; height: 46vh; }
+  body.intro #panel, body.panel-off #panel, body.touring #panel, body.carding #panel { transform: translateY(calc(100% + 30px)); }
+  #toolbar { left: 8px; right: 8px; top: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  #toolbar .lbl { display: none; }
+  #stage, body.touring #stage { top: 110px; bottom: auto; left: 8px; right: 8px; width: auto; }
+  #panel { overflow-y: auto; }
+  #grid { flex: none; overflow: visible; }
+  .wall { width: 120%; right: -50%; opacity: .5; }
+  .hero { left: 6vw; right: 6vw; top: auto; bottom: 4vh; transform: none; max-width: none; }
+  .hero h1 { font-size: clamp(34px, 10.5vw, 60px); }
+  .lead { font-size: 15px; }
+  .stats { gap: 20px; } .stats b { font-size: 30px; }
+  .btn { height: 48px; padding: 0 18px; font-size: 14px; }
+  .btn kbd { display: none; }
+  #chapter { left: 20px; bottom: 100px; max-width: 90vw; }
+  .segs { width: 30vw; } #hudTitle { display: none; }
+  .bar { gap: 6px; } .bar .lbl { display: none; } .bar button, .bar a { padding: 0 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
 </style>
 </head>
-<body>
-<aside id="sidebar">
-  <header>
-    <h1>Photos de la région parisienne (1930s)</h1>
-    <input id="search" type="search" placeholder="Rechercher (titre, commune, date, auteur…)">
-    <div id="count"></div>
-  </header>
-  <ul id="list"></ul>
-</aside>
+<body class="intro">
+
 <div id="map"></div>
+<div id="vignette"></div>
+<div id="lensRing" hidden><span id="lensLabel"></span></div>
+
+<!-- Intro screen -->
+<section id="intro" aria-label="Introduction">
+  <div class="wall" id="wall" aria-hidden="true"></div>
+  <div class="shade"></div>
+  <div class="grain"></div>
+  <div class="hero">
+    <p class="eyebrow"><span class="dot"></span><span>Archives nationales · <span id="heroYears">années 1930</span></span></p>
+    <h1><span class="w" style="--i:0">La</span> <span class="w" style="--i:1">région</span> <span class="w" style="--i:2">parisienne</span><br>
+      <em><span class="w" style="--i:3">au</span> <span class="w" style="--i:4">fil</span> <span class="w" style="--i:5">des</span> <span class="w" style="--i:6">années</span> <span class="w" style="--i:7">30</span></em></h1>
+    <p class="lead">Des photographies d’archives localisées sur la carte et annotées élément par élément&nbsp;: églises, ponts, cours d’eau, rues… Explorez, filtrez, ou laissez-vous guider.</p>
+    <div class="stats">
+      <div><b id="stPhotos">0</b><span>photographies</span></div>
+      <div><b id="stCommunes">0</b><span>communes</span></div>
+      <div><b id="stTerms">0</b><span>éléments repérés</span></div>
+    </div>
+    <div class="cta">
+      <button class="btn primary" id="enterBtn" disabled>Explorer la carte <span class="arrow">→</span> <kbd>Entrée</kbd></button>
+      <button class="btn ghost" id="enterTourBtn" disabled><svg class="ic f" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg> Visite guidée</button>
+    </div>
+    <p id="loading">Chargement des archives…</p>
+  </div>
+</section>
+
+<!-- Side panel -->
+<aside id="panel" class="glass" aria-label="Recherche et filtres">
+  <header class="p-head">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="20" r="10" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M3 20h6M31 20h6M20 3v6M20 31v6" stroke="currentColor" stroke-width="1.5"/></svg>
+      <div><b>Région parisienne</b><small id="brandYears">Photographies des années 1930</small></div>
+    </div>
+    <button class="icon-btn" id="panelClose" title="Masquer le panneau (P)" aria-label="Masquer le panneau"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+  </header>
+  <label class="search">
+    <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+    <input id="search" type="search" placeholder="Lieu, élément, date, auteur…" autocomplete="off" aria-label="Rechercher">
+    <kbd>/</kbd>
+  </label>
+  <section class="facets" id="filters">
+    <div class="f-head"><span>Éléments représentés <em id="nsel"></em></span><button id="clear" type="button" hidden>Effacer</button></div>
+    <div class="chips" id="terms"></div>
+    <button class="more" id="moreChips" type="button">Tout afficher</button>
+  </section>
+  <div class="resbar">
+    <div id="count"><b id="nShown">0</b>photos · <span id="nGeo">0</span> sur la carte</div>
+    <button class="mini" id="tourMini" type="button"><svg class="ic f" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Visite</button>
+  </div>
+  <div id="grid"></div>
+</aside>
+<button id="panelOpen" class="tbtn glass" type="button" title="Afficher le panneau (P)"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Photos</button>
+
+<!-- Toolbar -->
+<nav id="toolbar" aria-label="Outils de la carte">
+  <div class="seg glass" id="seg" role="group" aria-label="Fond de carte">
+    <span class="seg-ind" id="segInd"></span>
+    <button type="button" data-base="plan" class="on" title="Plan IGN actuel (1)">Aujourd’hui</button>
+    <button type="button" data-base="aerial" title="Photographies aériennes IGN 1950-1965 (2)">1950</button>
+    <button type="button" data-base="etat" title="Carte de l’État-major 1820-1866 (3)">1850</button>
+  </div>
+  <button class="tbtn glass" id="lensBtn" type="button" title="Loupe temporelle (L)"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M11 8v6M8 11h6"/></svg><span class="lbl">Loupe</span></button>
+  <button class="tbtn primary" id="tourBtn" type="button" title="Visite guidée (V)"><svg class="ic f" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span class="lbl">Visite guidée</span></button>
+  <button class="tbtn glass icon" id="fsBtn" type="button" title="Plein écran (F)" aria-label="Plein écran"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  <button class="tbtn glass icon" id="helpBtn" type="button" title="Raccourcis clavier (?)" aria-label="Raccourcis clavier">?</button>
+</nav>
+
+<!-- Postcard -->
+<section id="stage" role="dialog" aria-label="Photographie">
+  <div class="kicker"><span id="kPlace"></span><span id="kDate"></span></div>
+  <div class="tilt" id="tilt">
+    <div class="tilt-in" id="tiltIn">
+      <div class="card" id="card">
+        <div class="face front">
+          <div class="photo" id="photo"><img id="photoImg" alt=""></div>
+          <div class="cap" id="frontCap"></div>
+        </div>
+        <div class="face back" id="back"></div>
+      </div>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="grp glass">
+      <button type="button" id="prevBtn" title="Précédente (←)" aria-label="Précédente"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <span class="pos" id="pos"></span>
+      <button type="button" id="nextBtn" title="Suivante (→)" aria-label="Suivante"><svg class="ic" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <div class="grp glass">
+      <button type="button" id="flipBtn" title="Retourner (Espace)"><svg class="ic" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 12a8 8 0 0 1-14 5.3L4 15M20 4v5h-5M4 20v-5h5"/></svg><span class="lbl">Retourner</span></button>
+      <a id="lnkAN" target="_blank" rel="noopener">Archives nationales ↗</a>
+      <a id="lnkC" target="_blank" rel="noopener">Image ↗</a>
+    </div>
+    <span class="sp"></span>
+    <div class="grp glass"><button type="button" id="closeBtn" title="Fermer (Échap)" aria-label="Fermer"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  </div>
+</section>
+
+<!-- Tour -->
+<div id="chapter" aria-live="polite"><div class="k" id="chK"></div><h2 id="chT"></h2><p id="chS"></p></div>
+<div id="hud" class="glass">
+  <button type="button" class="play" id="hudPlay" title="Pause / lecture (Espace)" aria-label="Pause"></button>
+  <button type="button" id="hudPrev" title="Étape précédente (←)" aria-label="Étape précédente"><svg class="ic" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <div class="segs" id="segs"></div>
+  <button type="button" id="hudNext" title="Étape suivante (→)" aria-label="Étape suivante"><svg class="ic" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+  <span id="hudPos"></span><span id="hudTitle"></span>
+  <button type="button" id="hudStop" title="Arrêter la visite (Échap)" aria-label="Arrêter la visite"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+
+<div id="toast" class="glass" role="status"></div>
+<div id="help" role="dialog" aria-label="Raccourcis clavier">
+  <div class="sheet glass">
+    <h3>Raccourcis clavier</h3>
+    <dl>
+      <dt><kbd>V</kbd></dt><dd>Lancer / arrêter la visite guidée</dd>
+      <dt><kbd>Espace</kbd></dt><dd>Pause de la visite · retourner la carte</dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Photo ou étape précédente / suivante</dd>
+      <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Fond : aujourd’hui · aérien 1950 · carte 1850</dd>
+      <dt><kbd>L</kbd> <kbd>[</kbd> <kbd>]</kbd></dt><dd>Loupe temporelle · taille de la loupe</dd>
+      <dt><kbd>/</kbd></dt><dd>Rechercher</dd>
+      <dt><kbd>P</kbd></dt><dd>Afficher / masquer le panneau</dd>
+      <dt><kbd>R</kbd></dt><dd>Revoir toute la région</dd>
+      <dt><kbd>F</kbd></dt><dd>Plein écran</dd>
+      <dt><kbd>Échap</kbd></dt><dd>Fermer</dd>
+    </dl>
+  </div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 <script>
+'use strict';
 const CSV_FILE = 'Photos_region_parisienne_metadonnees.csv';
-
-const map = L.map('map').setView([48.86, 2.35], 10);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-  attribution: '&copy; OpenStreetMap contributors | Photos : Archives nationales / Wikimedia Commons'
-}).addTo(map);
-
-// Clusters show the number of photos, not the number of locations.
-const clusters = L.markerClusterGroup({
-  iconCreateFunction: c => {
-    const n = c.getAllChildMarkers().reduce((s, m) => s + m.photos.length, 0);
-    const size = n < 10 ? 'small' : n < 50 ? 'medium' : 'large';
-    return L.divIcon({ html: `<div><span>${n}</span></div>`,
-      className: `marker-cluster marker-cluster-${size}`, iconSize: [40, 40] });
-  }
-});
-map.addLayer(clusters);
+const TRANSCRIPTION_FILE = 'csv_complet_photo.csv';   // export of the annotation database
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const body = document.body;
+const isMobile = () => innerWidth <= 800;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ICON_PLAY = '<svg class="ic f" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+const ICON_PAUSE = '<svg class="ic f" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Lower case without accents, so that "eglise" finds "église".
+const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// --- Base maps: IGN Géoplateforme, open data, no key -------------------------
+
+const IGN = (layer, style, fmt) => 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0' +
+  `&LAYER=${layer}&STYLE=${style}&TILEMATRIXSET=PM&FORMAT=${fmt}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+const BASEMAPS = {
+  plan:   { url: IGN('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'normal', 'image/png'), cls: 'tiles-plan', maxNativeZoom: 19, name: 'Aujourd’hui' },
+  aerial: { url: IGN('ORTHOIMAGERY.ORTHOPHOTOS.1950-1965', 'BDORTHOHISTORIQUE', 'image/png'), cls: 'tiles-1950', maxNativeZoom: 18, name: 'Vue aérienne 1950' },
+  etat:   { url: IGN('GEOGRAPHICALGRIDSYSTEMS.ETATMAJOR40', 'normal', 'image/jpeg'), cls: 'tiles-1850', maxNativeZoom: 15, name: 'Carte 1850' }
+};
+const ATTR = '© <a href="https://www.ign.fr/" target="_blank" rel="noopener">IGN</a> – Géoplateforme';
+
+const map = L.map('map', { zoomControl: false, minZoom: 6, maxZoom: 18 }).setView([47.1, 2.4], 6);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+map.attributionControl.addAttribution('Photos : Archives nationales / Wikimedia Commons');
+const mapEl = map.getContainer();
+mapEl.append($('#vignette'), $('#lensRing'));
+
+const makeLayer = (key, pane = 'tilePane') => L.tileLayer(BASEMAPS[key].url, {
+  pane, className: BASEMAPS[key].cls, attribution: ATTR, maxZoom: 18, maxNativeZoom: BASEMAPS[key].maxNativeZoom });
+let baseKey = 'plan';
+let baseLayer = makeLayer('plan').addTo(map);
+
+// Cross-fade to the new base map, then drop the old one.
+function setBase(key) {
+  if (key === baseKey || !BASEMAPS[key]) return;
+  const old = baseLayer;
+  baseKey = key;
+  baseLayer = makeLayer(key).setOpacity(0).addTo(map);
+  baseLayer.bringToFront();
+  requestAnimationFrame(() => requestAnimationFrame(() => baseLayer.setOpacity(1)));
+  setTimeout(() => map.removeLayer(old), 950);
+  document.querySelectorAll('#seg button').forEach(b => b.classList.toggle('on', b.dataset.base === key));
+  placeSegInd();
+  if (lensOn) setLens(true);
+  toast(BASEMAPS[key].name);
+}
+function placeSegInd() {
+  const b = $('#seg button.on');
+  $('#segInd').style.left = b.offsetLeft + 'px';
+  $('#segInd').style.width = b.offsetWidth + 'px';
+}
+
+// --- Time lens: the other era seen through a circle that follows the mouse -----
+
+const lensPane = map.createPane('lens');
+lensPane.style.zIndex = 250;
+lensPane.style.pointerEvents = 'none';
+const ring = $('#lensRing');
+let lensOn = false, lensLayer = null, lensPt = null, lensR = 150;
+const lensKey = () => baseKey === 'aerial' ? 'plan' : 'aerial';
+
+function setLens(on) {
+  lensOn = on;
+  $('#lensBtn').classList.toggle('on', on);
+  body.classList.toggle('lensing', on);
+  if (lensLayer) { map.removeLayer(lensLayer); lensLayer = null; }
+  ring.hidden = !on;
+  if (!on) return;
+  lensLayer = makeLayer(lensKey(), 'lens').addTo(map);
+  $('#lensLabel').textContent = BASEMAPS[lensKey()].name;
+  if (!lensPt) lensPt = map.getSize().divideBy(2);
+  placeLens();
+}
+function placeLens() {
+  if (!lensOn || !lensPt) return;
+  // The pane moves with the map: express the circle in layer coordinates.
+  const lp = map.containerPointToLayerPoint(lensPt);
+  lensPane.style.clipPath = `circle(${lensR}px at ${lp.x}px ${lp.y}px)`;
+  ring.style.width = ring.style.height = 2 * lensR + 'px';
+  ring.style.transform = `translate(${lensPt.x - lensR}px, ${lensPt.y - lensR}px)`;
+}
+map.on('mousemove', e => { lensPt = e.containerPoint; placeLens(); });
+map.on('move zoom viewreset', placeLens);
+
+// --- Markers ---------------------------------------------------------------
+
+// Clusters show the number of photos (not of places) on a small pile of prints.
+const clusters = L.markerClusterGroup({
+  showCoverageOnHover: false,
+  spiderfyOnMaxZoom: false,
+  disableClusteringAtZoom: 16,
+  maxClusterRadius: z => z < 12 ? 64 : 44,
+  iconCreateFunction: c => {
+    const ms = c.getAllChildMarkers();
+    const n = ms.reduce((s, m) => s + m.photos.length, 0);
+    const size = n < 10 ? 58 : n < 40 ? 66 : 76;
+    const imgs = ms.slice(0, 3).map(m => `<img src="${esc(imgUrl(m.photos[0], 120))}" alt="">`).join('');
+    return L.divIcon({ className: 'pile', iconSize: [size, size],
+      html: `<div class="pile-in" style="--d:${Math.round(Math.random() * 450)}ms">${imgs}</div><span class="n">${n}</span>` });
+  }
+});
+const trailRenderer = L.svg({ padding: 1 });
+
+// --- Data --------------------------------------------------------------------
 
 // The geoloc column is not uniform ("lat,lon", "lat|lon", wiki notes, categories):
 // take the last pair of decimals that looks like a lat/lon in the Paris region.
@@ -90,46 +645,183 @@ function thumb(commonsUrl, width) {
   return `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(name)}?width=${width}`;
 }
 
-function photoHtml(p, i, n) {
-  const img = p.thumb ? `<a href="${esc(p.image_commons)}" target="_blank" rel="noopener"><img src="${esc(thumb(p.image_commons, 600))}" alt="" loading="lazy"></a>` : '';
-  const links = [
-    p.url_slv && `<a href="${esc(p.url_slv)}" target="_blank" rel="noopener">Archives nationales</a>`,
-    p.image_commons && `<a href="${esc(p.image_commons)}" target="_blank" rel="noopener">Commons</a>`
-  ].filter(Boolean).join(' · ');
-  const nav = n > 1 ? `<div class="nav"><button data-step="-1">◀</button><span>${i + 1} / ${n}</span><button data-step="1">▶</button></div>` : '';
-  return `<div class="popup">${img}<h3>${esc(p.titre)}</h3>
-    <div class="meta">${esc(p.date)} — ${esc(p.geogname)}<br>${esc(p.scopecontent)}<br>${esc(p.cote)}<br>${links}</div>${nav}</div>`;
+// Prefer the Commons photo; fall back to the IIIF scan of the annotation database.
+function imgUrl(p, width) {
+  if (p.thumb) return thumb(p.image_commons, width);
+  if (p.iiif) return `${p.iiif}/full/${Math.min(width, 1000)},/0/default.jpg`;
+  return '';
+}
+const imgLink = p => p.thumb ? p.image_commons : p.iiif ? `${p.iiif}/full/full/0/default.jpg` : '';
+
+// "terms:église,rue" -> terms ['église', 'rue']; any other value is kept as free text.
+function parseTranscription(s) {
+  s = (s || '').trim();
+  const m = s.match(/^terms\s*:([\s\S]*)$/);
+  if (!m) return { terms: [], text: s };
+  return { terms: [...new Set(m[1].split(',').map(t => t.trim()).filter(Boolean))], text: '' };
 }
 
-// One marker per location; its popup is a small gallery.
-function makeMarker(latlng, photos) {
-  const m = L.marker(latlng);
-  m.photos = photos;
-  m.idx = 0;
-  const render = () => m.setPopupContent(photoHtml(photos[m.idx], m.idx, photos.length));
-  m.bindPopup('', { maxWidth: 320 });
-  m.on('popupopen', e => {
-    render();
-    e.popup.getElement().onclick = ev => {
-      const step = ev.target.dataset.step;
-      if (!step) return;
-      m.idx = (m.idx + Number(step) + photos.length) % photos.length;
-      render();
+// One export row per figure drawn on an image, named "<image file>-<n>".
+// Some rows lost the file name ("1", "2"…): recover it through image_id when another
+// row of the same image is named, otherwise they cannot be placed and are reported.
+function indexTranscriptions(rows) {
+  const fileOf = r => (r.name || '').trim().replace(/-\d+$/, '');
+  const isFile = n => /\.(jpe?g|png|tiff?)$/i.test(n);
+  const fileOfImageId = new Map();
+  for (const r of rows) if (isFile(fileOf(r)) && r.image_id) fileOfImageId.set(r.image_id, fileOf(r));
+
+  const byFile = new Map(), orphans = [];
+  for (const r of rows) {
+    const file = isFile(fileOf(r)) ? fileOf(r) : fileOfImageId.get(r.image_id);
+    if (!file) { orphans.push(r); continue; }
+    if (!byFile.has(file)) byFile.set(file, []);
+    byFile.get(file).push(r);
+  }
+  if (orphans.length) {
+    console.warn(`${orphans.length} ligne(s) de ${TRANSCRIPTION_FILE} sans nom de fichier image, non affichée(s) :`,
+      orphans.map(r => ({ name: r.name, image_id: r.image_id, transcription: r.transcription })));
+  }
+  return byFile;
+}
+
+function buildRecords(metaRows, transcriptionRows) {
+  const byFile = indexTranscriptions(transcriptionRows);
+  return metaRows.map(r => {
+    const rows = byFile.get((r.image || '').trim()) || [];
+    // Several figures of an image often carry the same terms: show each distinct one once.
+    const seen = new Set(), figures = [];
+    for (const a of rows) {
+      const f = parseTranscription(a.transcription);
+      const key = f.terms.join('|') + '#' + f.text;
+      if ((f.terms.length || f.text) && !seen.has(key)) { seen.add(key); figures.push(f); }
+    }
+    const terms = [...new Set(figures.flatMap(f => f.terms))].sort((a, b) => a.localeCompare(b, 'fr'));
+    // "Argenteuil. - Vue prise…" -> place "Argenteuil", caption "Vue prise…"
+    const t = (r.titre || '').match(/^(.+?)\.\s+-\s+([\s\S]+)$/);
+    const g = (r.geogname || '').replace(/\s+/g, ' ').replace(/\s,/g, ',').match(/^([^(]+?)\s*(?:\((.+)\))?$/) || [];
+    const years = ((r.date || '').match(/\b1[89]\d\d\b/g) || []).map(Number);
+    const y0 = Math.min(...years), y1 = Math.max(...years);
+    return {
+      ...r,
+      figures,
+      terms,
+      termSet: new Set(terms),
+      iiif: (rows.find(a => a.image_url) || {}).image_url || '',
+      latlng: parseGeo(r.geoloc),
+      thumb: /\/wiki\/File:/.test(r.image_commons || ''),
+      commune: (g[1] || (t && t[1]) || '').trim(),
+      dept: (g[2] || '').trim(),
+      caption: t ? t[2] : (r.titre || ''),
+      dateText: (r.date || '').replace(/[[\]]/g, '').trim(),
+      years,
+      yearLabel: !years.length ? '' : y0 === y1 ? String(y0) : `${y0}–${y1}`,
+      yearShort: !years.length ? '' : y0 === y1 ? String(y0) : `${String(y0).slice(2)}–${String(y1).slice(2)}`,
+      search: norm([r.titre, r.date, r.geogname, r.scopecontent, r.cote,
+        ...terms, ...figures.map(f => f.text)].join(' '))
     };
   });
-  m.show = photo => { m.idx = Math.max(0, photos.indexOf(photo)); };
+}
+
+// --- Filters -----------------------------------------------------------------
+
+const selected = new Set();   // terms a photo must all have
+const chips = new Map();      // term -> button
+
+function buildChips() {
+  const freq = new Map();
+  for (const p of all) for (const t of p.terms) freq.set(t, (freq.get(t) || 0) + 1);
+  const box = $('#terms');
+  box.innerHTML = '';
+  chips.clear();
+  const order = [...freq.keys()].sort((a, b) => freq.get(b) - freq.get(a) || a.localeCompare(b, 'fr'));
+  for (const t of order) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.append(t);
+    const n = document.createElement('span');
+    n.className = 'n';
+    b.append(n);
+    b.onclick = () => toggleTerm(t);
+    box.appendChild(b);
+    chips.set(t, b);
+  }
+  $('#filters').hidden = !order.length;
+  $('#moreChips').textContent = `Tout afficher (${order.length})`;
+}
+
+function toggleTerm(t) {
+  selected.has(t) ? selected.delete(t) : selected.add(t);
+  const b = chips.get(t);
+  if (b) { b.classList.remove('bump'); void b.offsetWidth; b.classList.add('bump'); }
+  update();
+}
+
+// Counts are those of the current result: what remains if the term is added.
+function updateChips() {
+  const n = new Map();
+  for (const p of shown) for (const t of p.terms) n.set(t, (n.get(t) || 0) + 1);
+  for (const [t, b] of chips) {
+    const on = selected.has(t);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on);
+    b.disabled = !on && !n.get(t);
+    b.querySelector('.n').textContent = n.get(t) || 0;
+  }
+  $('#nsel').textContent = selected.size ? `· ${selected.size}` : '';
+  $('#clear').hidden = !selected.size;
+  document.querySelectorAll('#back .hw').forEach(b => b.classList.toggle('on', selected.has(b.dataset.t)));
+}
+
+$('#clear').onclick = () => { selected.clear(); update(); };
+$('#moreChips').onclick = () => {
+  const open = $('#filters').classList.toggle('open');
+  $('#moreChips').textContent = open ? 'Réduire' : `Tout afficher (${chips.size})`;
+};
+
+// --- Map and list ------------------------------------------------------------
+
+let all = [], shown = [], markerOf = new Map(), activeMarker = null, popTimer;
+
+function pinIcon(photos) {
+  return L.divIcon({ className: 'pin', iconSize: [48, 48],
+    html: `<div class="pin-in" style="--d:${Math.round(Math.random() * 450)}ms"><img src="${esc(imgUrl(photos[0], 120))}" alt=""></div>` +
+      (photos.length > 1 ? `<span class="badge">${photos.length}</span>` : '') });
+}
+
+// One marker per location.
+function makeMarker(photos) {
+  const p = photos[0];
+  const m = L.marker(p.latlng, { icon: pinIcon(photos), riseOnHover: true });
+  m.photos = photos;
+  m.bindTooltip(`<b>${esc(p.commune || p.titre)}</b><span>${photos.length} photo${photos.length > 1 ? 's' : ''}</span>`,
+    { direction: 'top', offset: [0, -26], className: 'tip', opacity: 1 });
+  m.on('click', () => openPhoto(p, m.getElement()));
+  // Leaflet recreates the icon when a cluster splits: keep the highlight.
+  m.on('add', () => { if (m === activeMarker) m.getElement()?.classList.add('active'); });
   return m;
 }
 
-let all = [];
-let markerOf = new Map();   // photo -> marker
+function setActive(p) {
+  if (activeMarker) { activeMarker.getElement()?.classList.remove('active'); activeMarker.setZIndexOffset(0); }
+  activeMarker = p ? markerOf.get(p) || null : null;
+  if (activeMarker) { activeMarker.getElement()?.classList.add('active'); activeMarker.setZIndexOffset(1000); }
+}
 
-function render(query) {
-  const q = query.trim().toLowerCase();
-  const shown = q ? all.filter(p => p.search.includes(q)) : all;
+function hoverPhoto(p, on) {
+  const m = markerOf.get(p);
+  if (!m || !map.hasLayer(clusters)) return;
+  const v = clusters.getVisibleParent(m);
+  v?.getElement?.()?.classList.toggle('hl', on);
+}
+
+function update() {
+  const q = norm($('#search').value.trim());
+  shown = all.filter(p => (!q || p.search.includes(q)) && [...selected].every(t => p.termSet.has(t)));
 
   clusters.clearLayers();
   markerOf = new Map();
+  activeMarker = null;
   const groups = new Map();
   for (const p of shown) {
     if (!p.latlng) continue;
@@ -139,58 +831,570 @@ function render(query) {
   }
   const markers = [];
   for (const photos of groups.values()) {
-    const m = makeMarker(photos[0].latlng, photos);
+    const m = makeMarker(photos);
     photos.forEach(p => markerOf.set(p, m));
     markers.push(m);
   }
+  if (!RM) {
+    mapEl.classList.add('pop');
+    clearTimeout(popTimer);
+    popTimer = setTimeout(() => mapEl.classList.remove('pop'), 1300);
+  }
   clusters.addLayers(markers);
+  if (cardState.open) {
+    setActive(cardState.p);
+    // The arrows of an open postcard now walk through the new result.
+    if (!tour.on && shown.includes(cardState.p)) {
+      cardState.list = shown;
+      cardState.idx = shown.indexOf(cardState.p);
+      $('#pos').textContent = `${cardState.idx + 1} / ${shown.length}`;
+    }
+  }
 
-  const located = shown.filter(p => p.latlng).length;
-  document.getElementById('count').textContent =
-    `${shown.length} photo(s) — ${located} localisée(s), ${shown.length - located} sans localisation`;
+  tween($('#nShown'), shown.length);
+  tween($('#nGeo'), shown.filter(p => p.latlng).length);
+  updateChips();
+  renderGrid();
+}
 
-  const list = document.getElementById('list');
-  list.innerHTML = '';
-  for (const p of shown) {
-    const li = document.createElement('li');
-    if (!p.latlng) li.className = 'nogeo';
-    li.innerHTML = `${p.thumb ? `<img src="${esc(thumb(p.image_commons, 120))}" alt="" loading="lazy">` : '<img alt="">'}
-      <div><div class="t">${esc(p.titre)}</div>
-      <div class="m">${esc(p.date)} — ${esc(p.geogname)}${p.latlng ? '' : ' — non localisée'}</div></div>`;
-    li.onclick = () => {
-      const m = markerOf.get(p);
-      if (!m) { if (p.url_slv) window.open(p.url_slv, '_blank'); return; }
-      m.show(p);
-      clusters.zoomToShowLayer(m, () => m.openPopup());
-    };
-    list.appendChild(li);
+function renderGrid() {
+  const grid = $('#grid');
+  grid.innerHTML = '';
+  grid.scrollTop = 0;
+  if (!shown.length) { grid.innerHTML = '<div class="empty">Aucune photo ne correspond à cette recherche.</div>'; return; }
+  const frag = document.createDocumentFragment();
+  shown.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tile';
+    b.style.setProperty('--i', i);
+    const src = imgUrl(p, 330);
+    b.innerHTML = `<div class="ph">${src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async">` : ''}
+        ${p.latlng ? '' : '<span class="flag">Non localisée</span>'}</div>
+      <div class="cap"><b>${esc(p.caption)}</b><small>${esc(p.commune)}${p.yearLabel ? ' · ' + esc(p.yearLabel) : ''}${p.terms.length ? ' · ' + p.terms.length + ' élément' + (p.terms.length > 1 ? 's' : '') : ''}</small></div>`;
+    const img = b.querySelector('img');
+    if (img) {
+      img.onload = img.onerror = () => { img.classList.add('ok'); img.parentNode.style.animation = 'none'; };
+      if (img.complete) img.onload();
+    }
+    b.onclick = () => openPhoto(p, b.querySelector('.ph'));
+    b.onmouseenter = () => hoverPhoto(p, true);
+    b.onmouseleave = () => hoverPhoto(p, false);
+    frag.appendChild(b);
+  });
+  grid.appendChild(frag);
+}
+
+// Animated counter.
+function tween(el, to, dur = 900) {
+  const from = Number(el.dataset.v || 0);
+  el.dataset.v = to;
+  const tok = el._tw = (el._tw || 0) + 1;
+  if (RM || from === to) { el.textContent = to; return; }
+  const t0 = performance.now();
+  const step = now => {
+    if (el._tw !== tok) return;
+    const k = Math.min(1, (now - t0) / dur);
+    el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// --- Camera ------------------------------------------------------------------
+
+// Map centre that puts latlng in the middle of the free space (between panel and postcard).
+function centerFor(latlng, zoom) {
+  const s = map.getSize();
+  let l = 0, r = s.x, t = 0, b = s.y;
+  if (isMobile()) { t = Math.min(s.y * 0.8, $('#stage').getBoundingClientRect().bottom); }
+  else {
+    if (!body.classList.contains('panel-off') && !body.classList.contains('touring') && !body.classList.contains('intro'))
+      l = $('#panel').offsetLeft + $('#panel').offsetWidth;
+    r = $('#stage').getBoundingClientRect().left;
+  }
+  const off = L.point((l + r) / 2 - s.x / 2, (t + b) / 2 - s.y / 2);
+  return map.unproject(map.project(latlng, zoom).subtract(off), zoom);
+}
+
+// Resolves when the camera has arrived (or after a safety delay).
+function flyTo(center, zoom, duration) {
+  return new Promise(res => {
+    if (RM) { map.setView(center, zoom, { animate: false }); return res(); }
+    let done = false;
+    const finish = () => { if (!done) { done = true; map.off('moveend', finish); res(); } };
+    map.flyTo(center, zoom, { duration, easeLinearity: 0.2 });
+    map.once('moveend', finish);
+    setTimeout(finish, (duration || 4) * 1000 + 1500);
+  });
+}
+const flyToPhoto = (p, zoom, duration) => flyTo(centerFor(p.latlng, zoom), zoom, duration);
+
+function overview(duration = 2) {
+  const pts = shown.filter(p => p.latlng).map(p => p.latlng);
+  if (!pts.length) return;
+  const left = (body.classList.contains('panel-off') || isMobile()) ? 40 : $('#panel').offsetWidth + 50;
+  const opts = { paddingTopLeft: [left, 80], paddingBottomRight: [60, isMobile() ? innerHeight * 0.48 : 50] };
+  if (RM) map.fitBounds(pts, opts); else map.flyToBounds(pts, { ...opts, duration, easeLinearity: 0.2 });
+}
+
+// --- Postcard ----------------------------------------------------------------
+
+const cardState = { open: false, p: null, list: [], idx: 0 };
+let cardTok = 0;
+const tilt = $('#tilt'), tiltIn = $('#tiltIn'), card = $('#card'), stageEl = $('#stage');
+
+function postmarkSvg(p) {
+  const ringText = `${p.commune || 'Région parisienne'} ★ ${p.dateText || ''} ★`.toUpperCase();
+  return `<svg class="postmark" viewBox="0 0 140 140" aria-hidden="true">
+    <defs><path id="pmArc" d="M70,70 m-50,0 a50,50 0 1,1 100,0 a50,50 0 1,1 -100,0"/></defs>
+    <circle cx="70" cy="70" r="66"/><circle cx="70" cy="70" r="36"/>
+    <text class="ring"><textPath href="#pmArc" textLength="306" lengthAdjust="${ringText.length > 34 ? 'spacingAndGlyphs' : 'spacing'}">${esc(ringText)}</textPath></text>
+    <text x="70" y="78" text-anchor="middle" class="yr">${esc(p.yearShort || '19··')}</text></svg>`;
+}
+
+function renderCard(p) {
+  cardState.p = p;
+  card.classList.remove('flipped');
+  // Front
+  const photo = $('#photo'), img = $('#photoImg'), src = imgUrl(p, 1280);
+  if (img.getAttribute('src') !== src) {
+    img.classList.remove('ok');
+    photo.classList.add('loading');
+    img.onload = () => { img.classList.add('ok'); photo.classList.remove('loading'); };
+    img.onerror = () => photo.classList.remove('loading');
+    img.src = src;
+  }
+  $('#frontCap').innerHTML = `${p.commune ? `<span class="cc">${esc(p.commune)}</span>— ` : ''}${esc(p.caption)}`;
+  // Back
+  const lines = p.figures.length
+    ? p.figures.map((f, i) => `<p style="--i:${i + 1}">— ${f.terms.map(t =>
+        `<button type="button" class="hw${selected.has(t) ? ' on' : ''}" data-t="${esc(t)}" title="Filtrer : ${esc(t)}">${esc(t)}</button>`).join(', ')}${f.text ? esc(f.text) : ''}</p>`).join('')
+    : '<p style="--i:1">Pas encore de transcription pour cette photo.</p>';
+  $('#back').innerHTML = `
+    <div class="bk-head">Carte postale</div>
+    <div class="bk-msg">
+      <div class="bk-label">Correspondance — ce que l’on y voit</div>
+      <div class="hand"><p style="--i:0">On y voit :</p>${lines}</div>
+      <div class="bk-author">${esc(p.scopecontent)}${p.dateText ? `<br>Date : ${esc(p.dateText)}` : ''}</div>
+    </div>
+    <div class="bk-addr">
+      <div class="stamp"><div class="st-in">${src ? `<img src="${esc(imgUrl(p, 330))}" alt="">` : ''}<span class="st-t">ARCHIVES</span></div></div>
+      ${postmarkSvg(p)}
+      <svg class="waves" viewBox="0 0 200 64" aria-hidden="true"><path d="M0 8q12.5-8 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0M0 32q12.5-8 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0M0 56q12.5-8 25 0t25 0 25 0 25 0 25 0 25 0 25 0 25 0"/></svg>
+      <div class="bk-label">Adresse</div>
+      <div class="lines"><div>${esc(p.commune || '—')}</div><div>${esc(p.dept)}</div><div>${esc(p.cote)}</div></div>
+    </div>`;
+  $('#back').querySelectorAll('.hw').forEach(b => b.onclick = e => { e.stopPropagation(); toggleTerm(b.dataset.t); });
+  // Around the card
+  $('#kPlace').textContent = [p.commune, p.dept].filter(Boolean).join(', ') || 'Lieu non précisé';
+  $('#kDate').textContent = p.dateText || '';
+  $('#kDate').hidden = !p.dateText;
+  $('#pos').textContent = `${cardState.idx + 1} / ${cardState.list.length}`;
+  $('#lnkAN').href = p.url_slv || '#';
+  $('#lnkAN').hidden = !p.url_slv;
+  $('#lnkC').href = imgLink(p) || '#';
+  $('#lnkC').textContent = p.thumb ? 'Commons ↗' : 'Image ↗';
+  $('#lnkC').hidden = !imgLink(p);
+  setActive(p);
+}
+
+async function showCard(p, fromEl) {
+  const tok = ++cardTok;
+  const wasOpen = cardState.open;
+  if (wasOpen && !RM) {
+    tilt.getAnimations().forEach(a => a.cancel());
+    await tilt.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(-60px) rotate(-5deg) scale(.95)', opacity: 0 }],
+      { duration: 230, easing: 'cubic-bezier(.5,0,1,1)', fill: 'forwards' }).finished.catch(() => {});
+    if (tok !== cardTok) return;
+  }
+  renderCard(p);
+  cardState.open = true;
+  body.classList.add('carding');
+  stageEl.classList.add('open');
+  requestAnimationFrame(() => stageEl.classList.add('shown'));
+  tilt.getAnimations().forEach(a => a.cancel());
+  void tilt.offsetWidth;   // settle the style before starting the entrance animation
+  if (RM) return;
+  let from = { transform: 'translateY(50px) rotateX(18deg) scale(.92)', opacity: 0 };
+  if (wasOpen) from = { transform: 'translateX(80px) rotate(6deg) scale(.95)', opacity: 0 };
+  else if (fromEl && fromEl.isConnected) {
+    // Grow the postcard out of the thumbnail or the pin that was clicked.
+    const a = fromEl.getBoundingClientRect(), b = tilt.getBoundingClientRect();
+    if (a.width) from = { transform: `translate(${a.left + a.width / 2 - (b.left + b.width / 2)}px, ${a.top + a.height / 2 - (b.top + b.height / 2)}px) scale(${Math.max(.05, a.width / b.width)})`, opacity: .4 };
+  }
+  tilt.animate([from, { transform: 'none', opacity: 1 }], { duration: wasOpen ? 450 : 750, easing: 'cubic-bezier(.2,.9,.25,1.05)' });
+}
+
+async function closeCard() {
+  if (!cardState.open) return;
+  const tok = ++cardTok;
+  cardState.open = false;
+  setActive(null);
+  body.classList.remove('carding');
+  stageEl.classList.remove('shown');
+  if (!RM) {
+    tilt.getAnimations().forEach(a => a.cancel());
+    await tilt.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(40px) scale(.94)', opacity: 0 }],
+      { duration: 280, easing: 'cubic-bezier(.5,0,1,1)', fill: 'forwards' }).finished.catch(() => {});
+  }
+  if (tok !== cardTok) return;
+  stageEl.classList.remove('open');
+  card.classList.remove('flipped');
+  tilt.getAnimations().forEach(a => a.cancel());
+}
+
+const flip = on => card.classList.toggle('flipped', on);
+
+function openPhoto(p, fromEl) {
+  if (tour.on) endTour(false);
+  cardState.list = shown.includes(p) ? shown : [p];
+  cardState.idx = cardState.list.indexOf(p);
+  showCard(p, fromEl);
+  if (p.latlng) flyToPhoto(p, Math.min(17, Math.max(map.getZoom(), 16)));
+}
+
+function stepCard(d) {
+  if (tour.on) return goStop(tour.i + d);
+  const n = cardState.list.length;
+  if (!cardState.open || n < 2) return;
+  cardState.idx = (cardState.idx + d + n) % n;
+  const p = cardState.list[cardState.idx];
+  showCard(p);
+  if (p.latlng) flyToPhoto(p, Math.min(17, Math.max(map.getZoom(), 16)));
+}
+
+card.onclick = e => { if (!e.target.closest('button, a')) flip(); };
+$('#flipBtn').onclick = () => flip();
+$('#prevBtn').onclick = () => stepCard(-1);
+$('#nextBtn').onclick = () => stepCard(1);
+$('#closeBtn').onclick = () => { if (tour.on) endTour(false); closeCard(); };
+// 3D tilt and light reflection that follow the mouse.
+tilt.addEventListener('mousemove', e => {
+  const r = tilt.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+  tiltIn.style.setProperty('--rx', `${(-y * 9).toFixed(2)}deg`);
+  tiltIn.style.setProperty('--ry', `${(x * 11).toFixed(2)}deg`);
+  tiltIn.style.setProperty('--gx', `${(x + .5) * 100}%`);
+  tiltIn.style.setProperty('--gy', `${(y + .5) * 100}%`);
+  tiltIn.style.setProperty('--go', 1);
+});
+tilt.addEventListener('mouseleave', () => {
+  ['--rx', '--ry'].forEach(v => tiltIn.style.setProperty(v, '0deg'));
+  tiltIn.style.setProperty('--go', 0);
+});
+
+// --- Guided tour -------------------------------------------------------------
+
+const STOP_MS = 9000, FLIP_AT = 4000, MAX_STOPS = 10;
+const tour = { on: false, paused: false, stops: [], i: -1, tok: 0, arrived: false, elapsed: 0, last: 0, raf: 0, flipped: false, trails: [] };
+
+// A few places spread over the whole area (farthest-point sampling), in a short route.
+function pickStops(pool, k) {
+  const byLoc = new Map();
+  for (const p of pool) {
+    const key = p.latlng.join(','), c = byLoc.get(key);
+    if (!c || p.terms.length > c.terms.length) byLoc.set(key, p);
+  }
+  const cands = [...byLoc.values()];
+  const d = (a, b) => {
+    const x = (a.latlng[1] - b.latlng[1]) * Math.cos(a.latlng[0] * Math.PI / 180), y = a.latlng[0] - b.latlng[0];
+    return x * x + y * y;
+  };
+  let chosen = cands;
+  if (cands.length > k) {
+    chosen = [cands.reduce((a, b) => b.terms.length > a.terms.length ? b : a)];
+    const minD = new Map(cands.map(c => [c, d(c, chosen[0])]));
+    while (chosen.length < k) {
+      let best = null, bd = -1;
+      for (const [c, v] of minD) if (v > bd && !chosen.includes(c)) { bd = v; best = c; }
+      chosen.push(best);
+      for (const [c, v] of minD) minD.set(c, Math.min(v, d(c, best)));
+    }
+  }
+  const rest = [...chosen].sort((a, b) => a.latlng[1] - b.latlng[1]);
+  const route = [rest.shift()];
+  while (rest.length) {
+    const last = route[route.length - 1];
+    let bi = 0;
+    for (let i = 1; i < rest.length; i++) if (d(rest[i], last) < d(rest[bi], last)) bi = i;
+    route.push(rest.splice(bi, 1)[0]);
+  }
+  return route;
+}
+
+function startTour() {
+  if (!all.length) return;
+  const pool = shown.filter(p => p.latlng);
+  if (!pool.length) return toast('Aucune photo localisée dans la sélection');
+  if (tour.on) endTour(false);
+  tour.stops = pickStops(pool, MAX_STOPS);
+  tour.on = true;
+  tour.paused = false;
+  tour.i = -1;
+  body.classList.add('touring');
+  $('#tourBtn .lbl').textContent = 'Arrêter';
+  $('#segs').innerHTML = tour.stops.map(() => '<span><i></i></span>').join('');
+  $('#hudPlay').innerHTML = ICON_PAUSE;
+  clearTrails();
+  toast(selected.size ? `Visite : ${[...selected].join(' + ')}` : 'Visite guidée');
+  goStop(0);
+}
+
+async function goStop(i) {
+  if (!tour.on) return;
+  if (i >= tour.stops.length) return endTour(true);
+  i = Math.max(0, i);
+  const prev = tour.stops[tour.i], p = tour.stops[i];
+  const tok = ++tour.tok;
+  tour.i = i;
+  tour.arrived = false;
+  tour.elapsed = 0;
+  tour.flipped = false;
+  hudUpdate();
+  showChapter(p, i);
+  closeCard();
+  if (prev && prev !== p) drawTrail(prev.latlng, p.latlng);
+  new Image().src = imgUrl(p, 1280);   // preload during the flight
+  const dist = prev ? map.distance(prev.latlng, p.latlng) : 1e5;
+  await flyToPhoto(p, 16, Math.min(4.2, Math.max(2.4, dist / 9000)));
+  if (tok !== tour.tok || !tour.on) return;
+  tour.arrived = true;
+  $('#segs').children[i]?.classList.remove('fly');   // the segment shimmered during the flight, now it fills
+  $('#chapter').classList.replace('show', 'out');
+  cardState.list = tour.stops;
+  cardState.idx = i;
+  showCard(p);
+  tour.last = performance.now();
+  cancelAnimationFrame(tour.raf);
+  tour.raf = requestAnimationFrame(tick);
+}
+
+function tick(now) {
+  if (!tour.on) return;
+  if (!tour.paused && tour.arrived) tour.elapsed += now - tour.last;
+  tour.last = now;
+  const seg = $('#segs').children[tour.i];
+  if (seg) seg.firstChild.style.width = `${Math.min(100, tour.elapsed / STOP_MS * 100)}%`;
+  if (!tour.flipped && tour.elapsed > FLIP_AT) { tour.flipped = true; flip(true); }
+  if (tour.elapsed >= STOP_MS) return goStop(tour.i + 1);
+  tour.raf = requestAnimationFrame(tick);
+}
+
+function hudUpdate() {
+  [...$('#segs').children].forEach((s, k) => {
+    s.classList.toggle('fly', k === tour.i);
+    s.firstChild.style.width = k < tour.i ? '100%' : '0%';
+  });
+  $('#hudPos').textContent = `${tour.i + 1} / ${tour.stops.length}`;
+  $('#hudTitle').textContent = tour.stops[tour.i]?.commune || '';
+}
+
+function showChapter(p, i) {
+  const ch = $('#chapter');
+  $('#chK').textContent = `Étape ${i + 1} sur ${tour.stops.length}`;
+  $('#chT').textContent = p.commune || 'Région parisienne';
+  $('#chS').textContent = [p.dept, p.yearLabel].filter(Boolean).join(' · ');
+  ch.classList.remove('show', 'out');
+  void ch.offsetWidth;
+  ch.classList.add('show');
+}
+
+function drawTrail(a, b) {
+  tour.trails.forEach(t => t.getElement()?.classList.add('old'));
+  const line = L.polyline([a, b], { renderer: trailRenderer, className: 'trail', color: '#e4572e', weight: 3, interactive: false }).addTo(map);
+  line.getElement()?.setAttribute('pathLength', '1');
+  tour.trails.push(line);
+}
+function clearTrails() {
+  const old = tour.trails;
+  tour.trails = [];
+  old.forEach(t => t.getElement()?.classList.add('gone'));
+  setTimeout(() => old.forEach(t => map.removeLayer(t)), 900);
+}
+
+function setPaused(v) {
+  tour.paused = v;
+  $('#hudPlay').innerHTML = v ? ICON_PLAY : ICON_PAUSE;
+  toast(v ? 'Visite en pause' : 'Reprise de la visite');
+}
+
+function endTour(finished) {
+  if (!tour.on) return;
+  tour.on = false;
+  tour.tok++;
+  cancelAnimationFrame(tour.raf);
+  body.classList.remove('touring');
+  $('#tourBtn .lbl').textContent = 'Visite guidée';
+  $('#chapter').classList.remove('show', 'out');
+  clearTrails();
+  if (finished) {
+    closeCard();
+    toast('Fin de la visite');
+    setTimeout(() => overview(2.5), 300);
   }
 }
 
-Papa.parse(CSV_FILE, {
-  download: true, header: true, skipEmptyLines: true,
-  complete: res => {
-    all = res.data.map(r => ({
-      ...r,
-      latlng: parseGeo(r.geoloc),
-      thumb: /\/wiki\/File:/.test(r.image_commons || ''),
-      search: [r.titre, r.date, r.geogname, r.scopecontent, r.cote, 	r.transcription].join(' ').toLowerCase()
-    }));
-    render('');
-    const pts = all.filter(p => p.latlng).map(p => p.latlng);
-    if (pts.length) map.fitBounds(pts, { padding: [20, 20] });
-  },
-  error: err => {
-    document.getElementById('count').textContent =
-      'Impossible de charger le CSV. Lancez un serveur local (ex. python -m http.server) au lieu d’ouvrir le fichier directement.';
-    console.error(err);
-  }
-});
+$('#tourBtn').onclick = () => tour.on ? endTour(false) : startTour();
+$('#tourMini').onclick = startTour;
+$('#hudPlay').onclick = () => setPaused(!tour.paused);
+$('#hudPrev').onclick = () => goStop(tour.i - 1);
+$('#hudNext').onclick = () => goStop(tour.i + 1);
+$('#hudStop').onclick = () => { endTour(false); closeCard(); };
+map.on('dragstart', () => { if (tour.on && !tour.paused) setPaused(true); });
+
+// --- Misc UI -----------------------------------------------------------------
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function setPanel(on) {
+  body.classList.toggle('panel-off', !on);
+}
+$('#panelClose').onclick = () => setPanel(false);
+$('#panelOpen').onclick = () => setPanel(true);
+document.querySelectorAll('#seg button').forEach(b => b.onclick = () => setBase(b.dataset.base));
+$('#lensBtn').onclick = () => setLens(!lensOn);
+$('#fsBtn').onclick = toggleFullscreen;
+$('#helpBtn').onclick = () => $('#help').classList.toggle('show');
+$('#help').onclick = e => { if (e.target.id === 'help') $('#help').classList.remove('show'); };
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(() => {});
+}
 
 let timer;
-document.getElementById('search').addEventListener('input', e => {
+$('#search').addEventListener('input', () => {
   clearTimeout(timer);
-  timer = setTimeout(() => render(e.target.value), 150);
+  timer = setTimeout(update, 180);
+});
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (typing) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+  if (body.classList.contains('intro')) {
+    if (e.key === 'Enter') { e.preventDefault(); enter(false); }
+    else if (e.key.toLowerCase() === 'v') enter(true);
+    return;
+  }
+  const k = e.key;
+  if (k === ' ') {
+    e.preventDefault();   // not a click on the focused button
+    if (tour.on) setPaused(!tour.paused); else if (cardState.open) flip();
+  } else if (k === 'ArrowRight' && (tour.on || cardState.open)) { e.preventDefault(); stepCard(1); }
+  else if (k === 'ArrowLeft' && (tour.on || cardState.open)) { e.preventDefault(); stepCard(-1); }
+  else if (k === 'Escape') {
+    if ($('#help').classList.contains('show')) $('#help').classList.remove('show');
+    else if (tour.on) { endTour(false); closeCard(); }
+    else closeCard();
+  }
+  else if (k === 'v' || k === 'V') tour.on ? endTour(false) : startTour();
+  else if (k === 'l' || k === 'L') setLens(!lensOn);
+  else if (k === '[' || k === ']') { lensR = Math.max(70, Math.min(320, lensR + (k === ']' ? 25 : -25))); placeLens(); }
+  else if (k === '1') setBase('plan');
+  else if (k === '2') setBase('aerial');
+  else if (k === '3') setBase('etat');
+  else if (k === 'f' || k === 'F') toggleFullscreen();
+  else if (k === 'p' || k === 'P') setPanel(body.classList.contains('panel-off'));
+  else if (k === 'r' || k === 'R') { closeCard(); overview(); }
+  else if (k === '/') { e.preventDefault(); setPanel(true); $('#search').focus(); }
+  else if (k === '?' || k === 'h' || k === 'H') $('#help').classList.toggle('show');
+});
+
+addEventListener('resize', placeSegInd);
+document.fonts?.ready.then(placeSegInd);
+
+// --- Intro -------------------------------------------------------------------
+
+function buildWall() {
+  const pics = all.filter(p => p.thumb).map(p => imgUrl(p, 330));
+  for (let i = pics.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pics[i], pics[j]] = [pics[j], pics[i]]; }
+  const cols = isMobile() ? 4 : 6, per = 7;
+  let html = '';
+  for (let c = 0; c < cols; c++) {
+    const set = Array.from({ length: per }, (_, k) => pics[(c * per + k) % pics.length]);
+    const imgs = [...set, ...set].map(s => `<img src="${esc(s)}" alt="">`).join('');
+    html += `<div class="col"><div class="track" style="--dur:${70 + c * 9}s;--dir:${c % 2 ? 'reverse' : 'normal'}">${imgs}</div></div>`;
+  }
+  $('#wall').innerHTML = html;
+  $('#wall').querySelectorAll('img').forEach(img => {
+    img.onload = () => img.classList.add('ok');
+    if (img.complete && img.naturalWidth) img.classList.add('ok');
+  });
+}
+
+let entered = false;
+async function enter(thenTour) {
+  if (entered || !all.length) return;
+  entered = true;
+  $('#intro').classList.add('leaving');
+  setTimeout(() => $('#intro').remove(), 1300);
+  setTimeout(() => { body.classList.remove('intro'); placeSegInd(); }, 300);
+  await sleep(250);
+  const pts = all.filter(p => p.latlng).map(p => p.latlng);
+  const left = isMobile() ? 30 : $('#panel').offsetWidth + 50;
+  const opts = { paddingTopLeft: [left, 80], paddingBottomRight: [60, isMobile() ? innerHeight * 0.48 : 50] };
+  if (RM) map.fitBounds(pts, opts);
+  else {
+    await new Promise(res => {
+      map.flyToBounds(pts, { ...opts, duration: 2.8, easeLinearity: 0.15 });
+      map.once('moveend', res);
+      setTimeout(res, 4500);
+    });
+  }
+  map.addLayer(clusters);
+  update();
+  if (thenTour) setTimeout(startTour, 900);
+}
+$('#enterBtn').onclick = () => enter(false);
+$('#enterTourBtn').onclick = () => enter(true);
+
+// --- Loading -----------------------------------------------------------------
+
+function loadCsv(file) {
+  return new Promise((resolve, reject) => Papa.parse(file, {
+    download: true, header: true, skipEmptyLines: true,
+    complete: res => resolve(res.data),
+    error: reject
+  }));
+}
+
+Promise.all([
+  loadCsv(CSV_FILE),
+  // The map still works without the transcriptions.
+  loadCsv(TRANSCRIPTION_FILE).catch(err => { console.warn(`${TRANSCRIPTION_FILE} non chargé :`, err); return []; })
+]).then(([metaRows, transcriptionRows]) => {
+  all = buildRecords(metaRows, transcriptionRows);
+  shown = all;
+  buildChips();
+  const years = all.flatMap(p => p.years);
+  if (years.length) {
+    const span = `${Math.min(...years)}–${Math.max(...years)}`;
+    $('#heroYears').textContent = `Photographies ${span}`;
+    $('#brandYears').textContent = `Photographies ${span}`;
+  }
+  buildWall();
+  setTimeout(() => {
+    tween($('#stPhotos'), all.length, 1600);
+    tween($('#stCommunes'), new Set(all.map(p => p.commune).filter(Boolean)).size, 1600);
+    tween($('#stTerms'), chips.size, 1600);
+  }, 1000);
+  $('#loading').textContent = '';
+  $('#enterBtn').disabled = $('#enterTourBtn').disabled = false;
+  $('#enterBtn').focus({ preventScroll: true });
+}).catch(err => {
+  const l = $('#loading');
+  l.classList.add('err');
+  l.textContent = 'Impossible de charger le CSV. Lancez un serveur local (ex. python -m http.server) au lieu d’ouvrir le fichier directement.';
+  console.error(err);
 });
 </script>
 </body>
