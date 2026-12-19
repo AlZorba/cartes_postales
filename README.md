@@ -23,6 +23,10 @@ Raccourcis : `?` affiche l'aide dans l'application.
 
 Les deux fichiers sont reliés par le nom du fichier image. Pour ajouter des photos, complétez les CSV et poussez sur `main` : GitHub Pages republie le site en une à deux minutes.
 
+## Constitution du jeu de données
+
+Les photographies (le jeu de données) ont été segmentées, annotées et indexées avec des outils comme **Arkindex** et **Snoop**. Les annotations obtenues ont ensuite servi à enrichir les CSV, c'est ce qui permet d'afficher les transcriptions et de filtrer les images par termes dans l'application.
+
 ## Lancer en local
 
 L'application est une page statique, sans serveur ni base de données. Il faut la servir par HTTP (l'ouverture directe du fichier ne permet pas de charger les CSV) :
@@ -36,5 +40,6 @@ puis ouvrir http://localhost:8000. Une connexion internet reste nécessaire pour
 ## Sources
 
 - Photographies : Archives nationales, via Wikimedia Commons et le serveur d'images Pictoria (huma-num).
+- Segmentation, annotation et indexation : Arkindex et Snoop.
 - Fonds de carte : IGN (Géoplateforme).
 - Bibliothèques : Leaflet, leaflet.markercluster, PapaParse.
